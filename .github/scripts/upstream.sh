@@ -55,8 +55,10 @@ Opened by .github/workflows/upstream.yml. GitHub holds the workflow runs on a pu
 }
 
 github_latest() { # owner/repo, prints the tag of the latest release
-  curl -fsSL -H 'Accept: application/vnd.github+json' \
-    "https://api.github.com/repos/$1/releases/latest" | jq -r .tag_name
+  # Through gh, so the call carries GH_TOKEN: unauthenticated, the API allows
+  # 60 requests an hour per IP address, which hosted runners share, and it
+  # answers 403 once they are spent.
+  gh api "repos/$1/releases/latest" --jq .tag_name
 }
 
 # Tools pinned under .github/versions/: pin file, repository, and whether the
