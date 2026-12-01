@@ -59,6 +59,12 @@ diagnose() {
     curl -fsS --max-time 5 localhost:18080/metrics 2>&1 | grep -E '^warmpool_|^curl'
     cat "${WORK}/port-forward.log"
     scale_probe
+    echo "-- the API server's side: scale requests by code, TLS handshake errors, its serving certificate"
+    kubectl get --raw /metrics | grep '^apiserver_request_total{' | grep 'subresource="scale"'
+    kubectl -n kube-system logs -l component=kube-apiserver --tail=500 | grep -iE 'handshake|tls|x509' | tail -10
+    server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+    openssl s_client -connect "${server#https://}" </dev/null 2>/dev/null |
+      openssl x509 -noout -serial -subject -dates -ext subjectAltName
   fi
   for d in gitops/tenants/*/; do
     t=$(basename "${d}")
