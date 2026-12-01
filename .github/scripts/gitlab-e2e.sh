@@ -29,6 +29,11 @@ diagnose() {
   log "diagnostics"
   kubectl get pods -A -o wide
   kubectl -n gitlab-runner-system logs deploy/warmpool-autoscaler --tail=30 2>/dev/null
+  if [ -f "${WORK}/port-forward.log" ]; then
+    echo "-- autoscaler metrics (pod/${AS_POD:-none}) and port-forward log"
+    curl -fsS --max-time 5 localhost:18080/metrics 2>&1 | grep -E '^warmpool_|^curl'
+    cat "${WORK}/port-forward.log"
+  fi
   for d in gitops/tenants/*/; do
     t=$(basename "${d}")
     kubectl -n "ci-${t}" get events --sort-by=.lastTimestamp 2>/dev/null | tail -15
@@ -38,8 +43,8 @@ diagnose() {
 }
 cleanup() {
   rc=$?
-  [ -n "${PF_PID}" ] && kill "${PF_PID}" 2>/dev/null
   [ "${rc}" != 0 ] && diagnose
+  [ -n "${PF_PID}" ] && kill "${PF_PID}" 2>/dev/null
   rm -rf "${WORK}"
   exit "${rc}"
 }
@@ -179,13 +184,26 @@ kubectl -n gitlab-runner-system patch deploy warmpool-autoscaler --type json -p 
   {"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"SSL_CERT_FILE","value":"/etc/gitlab-e2e/ca.crt"}}
 ]'
 kubectl -n gitlab-runner-system rollout status deploy/warmpool-autoscaler --timeout=180s
-kubectl -n gitlab-runner-system port-forward deploy/warmpool-autoscaler 18080:8080 >/dev/null 2>&1 &
-PF_PID=$!
+# Forward to the pod the rollout left running, by name: `port-forward deploy/`
+# may pick the replaced pod, which is still terminating, and a forward whose pod
+# goes away exits for good. forwarding() starts a new one when it has, so each
+# wait_for condition calls it in this shell, never inside $(...).
+AS_POD=
+forwarding() {
+  [ -n "${PF_PID}" ] && kill -0 "${PF_PID}" 2>/dev/null && return
+  AS_POD=$(kubectl -n gitlab-runner-system get pods -l app.kubernetes.io/name=warmpool-autoscaler -o json |
+    jq -r '[.items[] | select(.metadata.deletionTimestamp == null and .status.phase == "Running")][0].metadata.name // empty')
+  [ -n "${AS_POD}" ] || return 0
+  echo "$(date -u +%T) forwarding 18080 to pod/${AS_POD}" >>"${WORK}/port-forward.log"
+  kubectl -n gitlab-runner-system port-forward "pod/${AS_POD}" 18080:8080 >>"${WORK}/port-forward.log" 2>&1 &
+  PF_PID=$!
+}
 metric() { curl -fsS localhost:18080/metrics 2>/dev/null | awk -v m="$1" '$1 == m { print $2 }'; }
-sees_queue() { [ "$(metric warmpool_pending_jobs)" = "${EXPECTED}" ]; }
+sees_queue() { forwarding; [ "$(metric warmpool_pending_jobs)" = "${EXPECTED}" ]; }
 wait_for 120 "the autoscaler to report ${EXPECTED} pending jobs" sees_queue
 pool_sized() {
   local desired replicas
+  forwarding
   desired=$(metric warmpool_desired_replicas)
   replicas=$(kubectl -n gitlab-runner-system get deploy/runner-warm-pool -o jsonpath='{.spec.replicas}')
   [ -n "${desired}" ] && [ "${desired}" -ge "${EXPECTED}" ] && [ "${replicas}" = "${desired}" ]
@@ -243,7 +261,7 @@ for p in ${PROJECTS}; do
 done
 [ "${failures}" = 0 ] || { echo "${failures} failed checks"; exit 1; }
 
-drained() { [ "$(metric warmpool_pending_jobs)" = 0 ]; }
+drained() { forwarding; [ "$(metric warmpool_pending_jobs)" = 0 ]; }
 wait_for 120 "the autoscaler to see the queue drain" drained
 echo "autoscaler: pending 0 once the jobs ran"
 log "passed"
