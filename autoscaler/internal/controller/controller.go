@@ -55,12 +55,16 @@ func (c *Controller) Reconcile(ctx context.Context) error {
 	current, err := c.Scaler.GetReplicas(ctx, c.Namespace, c.Deployment)
 	if err != nil {
 		c.Metrics.Error("scale_get")
+		c.Log.Warn("reading the warm pool's size failed; leaving it as is",
+			"err", err, "pending", pending, "target", stable)
 		return err
 	}
 
 	if stable != current {
 		if err := c.Scaler.SetReplicas(ctx, c.Namespace, c.Deployment, stable); err != nil {
 			c.Metrics.Error("scale_set")
+			c.Log.Warn("resizing the warm pool failed",
+				"err", err, "from", current, "to", stable, "pending", pending)
 			return err
 		}
 		c.Metrics.Scaled(current, stable)
