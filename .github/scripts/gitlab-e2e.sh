@@ -24,6 +24,31 @@ PF_PID=
 
 log() { printf '\n== %s\n' "$*"; }
 
+# The read the autoscaler makes each reconcile, GET on the warm pool's scale
+# with its service account token, from a pod carrying its labels (so under its
+# network policy) and from one without them. Prints the HTTP code or curl's
+# error for each; the autoscaler itself only counts these failures.
+scale_probe() {
+  local name labels
+  for name in under-policy no-policy; do
+    labels=app.kubernetes.io/name=warmpool-autoscaler
+    [ "${name}" = no-policy ] && labels=app.kubernetes.io/name=scale-probe
+    kubectl -n gitlab-runner-system delete pod "scale-${name}" --ignore-not-found --wait >/dev/null 2>&1
+    # shellcheck disable=SC2016 # $sa and $KUBERNETES_* expand in the probe pod, not here
+    kubectl -n gitlab-runner-system run "scale-${name}" --image=curlimages/curl:8.11.1 --restart=Never \
+      --labels="${labels}" --overrides='{"spec":{"serviceAccountName":"warmpool-autoscaler",
+        "securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},
+        "containers":[{"name":"scale-probe","image":"curlimages/curl:8.11.1","command":["sh","-c",
+          "sa=/var/run/secrets/kubernetes.io/serviceaccount; curl -sS --max-time 10 --cacert $sa/ca.crt -H \"Authorization: Bearer $(cat $sa/token)\" -o /dev/null -w \"HTTP %{http_code} from %{remote_ip}:%{remote_port}\\n\" https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT/apis/apps/v1/namespaces/gitlab-runner-system/deployments/runner-warm-pool/scale"],
+          "securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' >/dev/null
+    kubectl -n gitlab-runner-system wait pod "scale-${name}" --timeout=60s \
+      --for=jsonpath='{.status.phase}'=Succeeded >/dev/null 2>&1 ||
+      kubectl -n gitlab-runner-system wait pod "scale-${name}" --timeout=5s --for=jsonpath='{.status.phase}'=Failed >/dev/null 2>&1
+    echo "scale read, ${name}: $(kubectl -n gitlab-runner-system logs "scale-${name}" 2>&1 | tail -1)"
+    kubectl -n gitlab-runner-system delete pod "scale-${name}" --wait=false >/dev/null 2>&1
+  done
+}
+
 diagnose() {
   set +e
   log "diagnostics"
@@ -33,6 +58,7 @@ diagnose() {
     echo "-- autoscaler metrics (pod/${AS_POD:-none}) and port-forward log"
     curl -fsS --max-time 5 localhost:18080/metrics 2>&1 | grep -E '^warmpool_|^curl'
     cat "${WORK}/port-forward.log"
+    scale_probe
   fi
   for d in gitops/tenants/*/; do
     t=$(basename "${d}")
@@ -188,6 +214,7 @@ kubectl -n gitlab-runner-system rollout status deploy/warmpool-autoscaler --time
 # may pick the replaced pod, which is still terminating, and a forward whose pod
 # goes away exits for good. forwarding() starts a new one when it has, so each
 # wait_for condition calls it in this shell, never inside $(...).
+scale_probe || true
 AS_POD=
 forwarding() {
   [ -n "${PF_PID}" ] && kill -0 "${PF_PID}" 2>/dev/null && return
