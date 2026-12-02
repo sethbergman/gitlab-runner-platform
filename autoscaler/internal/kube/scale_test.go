@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -86,10 +85,12 @@ func TestErrorsIncludeStatus(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	s := &Scaler{APIServer: srv.URL}
+	s := &Scaler{APIServer: srv.URL + "/"}
 	err := s.SetReplicas(context.Background(), "ns", "warm-pool", 2)
-	if err == nil || !strings.Contains(err.Error(), "403") {
-		t.Fatalf("err = %v", err)
+	want := "kube: PATCH /apis/apps/v1/namespaces/ns/deployments/warm-pool/scale: 403 Forbidden: " +
+		`deployments.apps "warm-pool" is forbidden`
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v\nwant %s", err, want)
 	}
 	if err := s.SetReplicas(context.Background(), "ns", "warm-pool", -1); err == nil {
 		t.Fatal("negative replicas accepted")
