@@ -11,7 +11,9 @@
 #   - the GitLab CE image the gitlab-e2e workflow boots (.github/versions/gitlab);
 #   - the warm pool's pause image (deploy/autoscaler/warm-pool.yaml), which
 #     Dependabot skips: registry.k8s.io's `latest` is pause 1.0, so it takes
-#     every 3.x tag for a pre-release.
+#     every 3.x tag for a pre-release;
+#   - the autoscaler image deploy/autoscaler pins, this repository's own
+#     release, by tag and digest.
 #
 # Run from the repository root on a clean checkout of main, with GH_TOKEN set.
 # CI runs on each pull request through its pull_request triggers (gitlab-e2e
@@ -141,4 +143,34 @@ if newer "${current}" "${latest}"; then
     "The warm pool's placeholders ran registry.k8s.io/pause:${current}; ${latest} is the newest tag on registry.k8s.io, pinned here to the digest of its multi-architecture index, ${digest}.
 
 The GitOps e2e in this pull request's CI runs three placeholders from it and checks each runs this digest." deploy/autoscaler/warm-pool.yaml
+fi
+
+# The autoscaler's own image, pinned by tag and digest in its Deployment: this
+# repository's latest release (releases/latest skips prereleases). The digest is
+# the one its Release notes publish, and the tag on GHCR must still resolve to
+# it, so a moved tag fails here instead of being proposed.
+repo=${GITHUB_REPOSITORY:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}
+pin=$(grep -oE 'ghcr\.io/[^/]+/warmpool-autoscaler:v[^@ ]+@sha256:[0-9a-f]{64}' deploy/autoscaler/deployment.yaml)
+image=${pin%%:*}
+current=${pin#"${image}":}
+current=${current%@*}
+latest=$(gh api "repos/${repo}/releases/latest" --jq .tag_name)
+echo "warmpool-autoscaler: pinned ${current}, latest release ${latest}"
+if newer "${current}" "${latest}"; then
+  published=$(gh api "repos/${repo}/releases/tags/${latest}" --jq .body |
+    grep -oE "${image//./\\.}@sha256:[0-9a-f]{64}" | sort -u)
+  published=${published#*@}
+  token=$(curl -fsSL "https://ghcr.io/token?scope=repository:${image#ghcr.io/}:pull" | jq -r .token)
+  digest=$(curl -fsSIL -H "Authorization: Bearer ${token}" \
+    -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
+    "https://ghcr.io/v2/${image#ghcr.io/}/manifests/${latest}" |
+    tr -d '\r' | awk 'tolower($1) == "docker-content-digest:" { d = $2 } END { print d }')
+  if ! [[ "${published}" =~ ^sha256:[0-9a-f]{64}$ ]] || [ "${digest}" != "${published}" ]; then
+    echo "${image}:${latest} resolves to '${digest}', but its release publishes '${published}'"; exit 1
+  fi
+  sed -i "s#${pin}#${image}:${latest}@${digest}#" deploy/autoscaler/deployment.yaml
+  propose deps/autoscaler "Deploy warmpool-autoscaler ${latest}" \
+    "deploy/autoscaler ran ${image}:${current}; ${latest} is the latest release: https://github.com/${repo}/releases/tag/${latest}
+
+Pinned to ${digest}, the digest its Release notes publish and its tag resolves to on GHCR. Before this pull request can merge, CI verifies that digest's signed build attestation against this repository's ci.yml, the GitOps e2e runs the image, and the GitLab e2e has it size the warm pool for real GitLab jobs." deploy/autoscaler/deployment.yaml
 fi

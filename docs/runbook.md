@@ -74,7 +74,7 @@ git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0
 
 CI builds and pushes `ghcr.io/sethbergman/warmpool-autoscaler:v0.2.0` for linux/amd64 and linux/arm64 with a BuildKit SBOM and provenance on the image index, signs a build-provenance attestation for it through Sigstore, and, once every other job is green, creates the GitHub Release with the image digest and the verify commands in its notes. Before publishing, it checks that the attestation's Sigstore bundle verifies, then attaches it, the same signed provenance as `.intoto.jsonl`, and the SPDX SBOM of each platform's image. A tag with a hyphen (`v0.2.0-rc.1`) becomes a prerelease.
 
-Then roll it out: pin the tag and digest from the release notes in `deploy/autoscaler/deployment.yaml` and open a pull request. CI verifies the digest's signed attestation against this repository's workflow, then the GitOps e2e proves the image boots, before the pull request can merge. To check by hand:
+Then roll it out. On the next Monday, [`upstream.yml`](../.github/workflows/upstream.yml) opens a `deps/autoscaler` pull request that pins the new tag in `deploy/autoscaler/deployment.yaml` at the digest the release notes publish, once it has checked that GHCR's tag still resolves to that digest. Prereleases are skipped. To roll out sooner, pin the tag and digest by hand and open the pull request yourself. Either way, CI verifies the digest's signed attestation against this repository's workflow, then the GitOps e2e proves the image boots, before the pull request can merge. To check by hand:
 
 ```bash
 gh attestation verify oci://ghcr.io/sethbergman/warmpool-autoscaler:v0.2.0 --owner sethbergman
