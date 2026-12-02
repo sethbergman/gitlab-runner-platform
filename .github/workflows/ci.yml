@@ -166,12 +166,16 @@ jobs:
         run: jq empty observability/grafana/runner-platform.json
 
   gitops-e2e:
-    # The first leg runs kind's default node image, the newest Kubernetes, and
-    # keeps the job name the ruleset requires. The second runs the oldest minor
-    # EKS still has in standard support, which clusters this platform runs on
-    # may well be on: 1.35 until 2027-03-27, when it moves to 1.36. See
+    # The first leg runs kind's default node image, the newest Kubernetes. The
+    # second runs the oldest minor EKS still has in standard support, which
+    # clusters this platform runs on may well be on: 1.35 until 2027-03-27,
+    # when it moves to 1.36. See
     # https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html
     # and kind's release notes for the matching node image.
+    # The ruleset requires both legs by job name. Renaming a leg, or moving the
+    # second to a new minor, needs the ruleset's required check renamed when
+    # that change merges, or every pull request waits on a check that never
+    # reports.
     name: GitOps on kind (Argo CD)${{ matrix.kubernetes && format(', Kubernetes {0}', matrix.kubernetes) || '' }}
     runs-on: ubuntu-latest
     needs: [manifests]
