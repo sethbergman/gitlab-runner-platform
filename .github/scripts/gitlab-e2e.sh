@@ -212,8 +212,10 @@ kubectl kustomize deploy/autoscaler | kubectl apply -f - >/dev/null
 # API. (Before this policy the e2e passed only when the autoscaler's first
 # connection beat kindnet's policy engine starting up, and then kept that
 # connection open.) Allow exactly that endpoint.
-read -r api_ip api_port < <(kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
-  -o jsonpath='{.items[0].endpoints[0].addresses[0]} {.items[0].ports[0].port}')
+api_ep=$(kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
+  -o jsonpath='{.items[0].endpoints[0].addresses[0]}:{.items[0].ports[0].port}')
+api_ip=${api_ep%:*} api_port=${api_ep##*:}
+[[ "${api_ip}" =~ ^[0-9.]+$ && "${api_port}" =~ ^[0-9]+$ ]] || { echo "no IPv4 API server endpoint: '${api_ep}'"; exit 1; }
 kubectl apply -f - <<YAML
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
