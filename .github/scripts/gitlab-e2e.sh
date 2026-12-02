@@ -41,7 +41,9 @@ netns_probe() {
         curl -sS -k --max-time 8 -o /dev/null -w "new connection to $u: HTTP %{http_code}\n" "$u" 2>&1 | tail -1
       done' "https://${GITLAB_HOST}/" >/dev/null
   for _ in $(seq 1 20); do
-    out=$(kubectl -n gitlab-runner-system logs "${AS_POD}" -c "${name}" 2>/dev/null)
+    # Fails until the container has started; an unguarded failing assignment
+    # would end the script under set -e.
+    out=$(kubectl -n gitlab-runner-system logs "${AS_POD}" -c "${name}" 2>/dev/null) || true
     [ "$(grep -c '^new connection' <<<"${out}")" -ge 2 ] && break
     sleep 2
   done
