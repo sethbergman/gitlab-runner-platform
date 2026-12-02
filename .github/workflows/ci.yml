@@ -143,9 +143,23 @@ jobs:
         run: jq empty observability/grafana/runner-platform.json
 
   gitops-e2e:
-    name: GitOps on kind (Argo CD)
+    # The first leg runs kind's default node image, the newest Kubernetes, and
+    # keeps the job name the ruleset requires. The second runs the oldest minor
+    # EKS still has in standard support, which clusters this platform runs on
+    # may well be on: 1.35 until 2027-03-27, when it moves to 1.36. See
+    # https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html
+    # and kind's release notes for the matching node image.
+    name: GitOps on kind (Argo CD)${{ matrix.kubernetes && format(', Kubernetes {0}', matrix.kubernetes) || '' }}
     runs-on: ubuntu-latest
     needs: [manifests]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kubernetes: ""
+            node_image: ""
+          - kubernetes: "1.35"
+            node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
     env:
       # Point Argo CD at the commit under test, in whichever repo it lives.
       REPO_URL: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}
@@ -155,6 +169,7 @@ jobs:
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: gitops-e2e
+          node_image: ${{ matrix.node_image }}
       - name: Install Argo CD
         run: |
           ARGOCD_VERSION=$(cat .github/versions/argocd)
