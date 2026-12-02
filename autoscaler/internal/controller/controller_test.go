@@ -25,6 +25,7 @@ type fakeScaler struct {
 	replicas int
 	sets     int
 	getErr   error
+	setErr   error
 }
 
 func (f *fakeScaler) GetReplicas(context.Context, string, string) (int, error) {
@@ -32,6 +33,9 @@ func (f *fakeScaler) GetReplicas(context.Context, string, string) (int, error) {
 }
 
 func (f *fakeScaler) SetReplicas(_ context.Context, _, _ string, n int) error {
+	if f.setErr != nil {
+		return f.setErr
+	}
 	f.replicas = n
 	f.sets++
 	return nil
@@ -109,6 +113,8 @@ func TestScaleGetErrorIsCounted(t *testing.T) {
 	now := time.Now()
 	src, sc := &fakeSource{pending: 3}, &fakeScaler{getErr: errors.New("forbidden")}
 	c := newController(t, src, sc, &now)
+	var logs bytes.Buffer
+	c.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	if err := c.Reconcile(context.Background()); err == nil {
 		t.Fatal("want error")
 	}
@@ -116,6 +122,29 @@ func TestScaleGetErrorIsCounted(t *testing.T) {
 	c.Metrics.Write(&buf)
 	if !strings.Contains(buf.String(), `warmpool_errors_total{stage="scale_get"} 1`) {
 		t.Fatalf("scale_get error not counted:\n%s", buf.String())
+	}
+	// Counted and logged: a counter alone says the read failed, not why.
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "err=forbidden") {
+		t.Fatalf("scale_get error not logged with its cause:\n%s", logs.String())
+	}
+}
+
+func TestScaleSetErrorIsLogged(t *testing.T) {
+	now := time.Now()
+	src, sc := &fakeSource{pending: 3}, &fakeScaler{setErr: errors.New("conflict")}
+	c := newController(t, src, sc, &now)
+	var logs bytes.Buffer
+	c.Log = slog.New(slog.NewTextHandler(&logs, nil))
+	if err := c.Reconcile(context.Background()); err == nil {
+		t.Fatal("want error")
+	}
+	var buf bytes.Buffer
+	c.Metrics.Write(&buf)
+	if !strings.Contains(buf.String(), `warmpool_errors_total{stage="scale_set"} 1`) {
+		t.Fatalf("scale_set error not counted:\n%s", buf.String())
+	}
+	if !strings.Contains(logs.String(), "level=WARN") || !strings.Contains(logs.String(), "err=conflict") {
+		t.Fatalf("scale_set error not logged with its cause:\n%s", logs.String())
 	}
 }
 
