@@ -63,7 +63,7 @@ spec:
         - name: autoscaler
           # Tag and digest from the GitHub Release; CI verifies the digest's
           # signed build attestation before the e2e deploys it.
-          image: ghcr.io/sethbergman/warmpool-autoscaler:v0.1.4@sha256:ec98a293eded6ba2be4b98a1b804364d40a6323eb2d1e82e066ff38505ad950d
+          image: ghcr.io/sethbergman/warmpool-autoscaler:v0.1.5@sha256:e9b57bbe563b046361be22834c4292cef68e74ad1fb2b16b503e5c29fccc8e53
           envFrom:
             - configMapRef:
                 name: warmpool-autoscaler
