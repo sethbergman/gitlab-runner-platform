@@ -11,8 +11,10 @@
 #
 # Changed for the test, and nothing else: GitLab's URL (gitlab.e2e.test, over
 # HTTPS with a throwaway CA, so the autoscaler's 443-only egress policy is
-# exercised as written) and the CA each component trusts. The tenant
-# namespaces carry the Pod Security labels the Terraform module sets.
+# exercised as written) and the CA each component trusts. Added for kind: one
+# network policy letting the autoscaler reach the API server's endpoint, which
+# listens on 6443 here (see below). The tenant namespaces carry the Pod
+# Security labels the Terraform module sets.
 set -euo pipefail
 
 GITLAB_VERSION=$(cat .github/versions/gitlab)
@@ -24,29 +26,26 @@ PF_PID=
 
 log() { printf '\n== %s\n' "$*"; }
 
-# The read the autoscaler makes each reconcile, GET on the warm pool's scale
-# with its service account token, from a pod carrying its labels (so under its
-# network policy) and from one without them. Prints the HTTP code or curl's
-# error for each; the autoscaler itself only counts these failures.
-scale_probe() {
-  local name labels
-  for name in under-policy no-policy; do
-    labels=app.kubernetes.io/name=warmpool-autoscaler
-    [ "${name}" = no-policy ] && labels=app.kubernetes.io/name=scale-probe
-    kubectl -n gitlab-runner-system delete pod "scale-${name}" --ignore-not-found --wait >/dev/null 2>&1
-    # shellcheck disable=SC2016 # $sa and $KUBERNETES_* expand in the probe pod, not here
-    kubectl -n gitlab-runner-system run "scale-${name}" --image=curlimages/curl:8.11.1 --restart=Never \
-      --labels="${labels}" --overrides='{"spec":{"serviceAccountName":"warmpool-autoscaler",
-        "securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},
-        "containers":[{"name":"scale-probe","image":"curlimages/curl:8.11.1","command":["sh","-c",
-          "sa=/var/run/secrets/kubernetes.io/serviceaccount; curl -sS --max-time 10 --cacert $sa/ca.crt -H \"Authorization: Bearer $(cat $sa/token)\" -o /dev/null -w \"HTTP %{http_code} from %{remote_ip}:%{remote_port}\\n\" https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT/apis/apps/v1/namespaces/gitlab-runner-system/deployments/runner-warm-pool/scale"],
-          "securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}' >/dev/null
-    kubectl -n gitlab-runner-system wait pod "scale-${name}" --timeout=60s \
-      --for=jsonpath='{.status.phase}'=Succeeded >/dev/null 2>&1 ||
-      kubectl -n gitlab-runner-system wait pod "scale-${name}" --timeout=5s --for=jsonpath='{.status.phase}'=Failed >/dev/null 2>&1
-    echo "scale read, ${name}: $(kubectl -n gitlab-runner-system logs "scale-${name}" 2>&1 | tail -1)"
-    kubectl -n gitlab-runner-system delete pod "scale-${name}" --wait=false >/dev/null 2>&1
+# New connections from the autoscaler pod's own network namespace, through an
+# ephemeral container: to the Kubernetes API through its Service, and to GitLab.
+# A separate pod with the same labels is no stand-in, since kindnet starts
+# enforcing policy on a new pod only after a few seconds. Neither is the
+# autoscaler's own traffic, which reuses connections it may have opened before
+# its policy was enforced.
+netns_probe() {
+  local name out
+  name="probe-$(date +%s)"
+  # shellcheck disable=SC2016 # $KUBERNETES_* and $u expand in the container, not here
+  kubectl -n gitlab-runner-system debug "pod/${AS_POD}" --profile=restricted --image=curlimages/curl:8.11.1 \
+    -c "${name}" -- sh -c 'for u in "https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT}/version" "$0"; do
+        curl -sS -k --max-time 8 -o /dev/null -w "new connection to $u: HTTP %{http_code}\n" "$u" 2>&1 | tail -1
+      done' "https://${GITLAB_HOST}/" >/dev/null
+  for _ in $(seq 1 20); do
+    out=$(kubectl -n gitlab-runner-system logs "${AS_POD}" -c "${name}" 2>/dev/null)
+    [ "$(grep -c '^new connection' <<<"${out}")" -ge 2 ] && break
+    sleep 2
   done
+  echo "${out}"
 }
 
 diagnose() {
@@ -58,7 +57,7 @@ diagnose() {
     echo "-- autoscaler metrics (pod/${AS_POD:-none}) and port-forward log"
     curl -fsS --max-time 5 localhost:18080/metrics 2>&1 | grep -E '^warmpool_|^curl'
     cat "${WORK}/port-forward.log"
-    scale_probe
+    netns_probe
     echo "-- the API server's side: scale requests by code, TLS handshake errors, its serving certificate"
     kubectl get --raw /metrics | grep '^apiserver_request_total{' | grep 'subresource="scale"'
     kubectl -n kube-system logs -l component=kube-apiserver --tail=500 | grep -iE 'handshake|tls|x509' | tail -10
@@ -206,6 +205,34 @@ echo "${EXPECTED} jobs pending in GitLab"
 log "autoscaler: committed manifests, URL and CA swapped, read_api token"
 kubectl label node --all workload=ci --overwrite >/dev/null
 kubectl kustomize deploy/autoscaler | kubectl apply -f - >/dev/null
+# The committed policy allows egress on 443, which is where EKS's API endpoints
+# listen. kind's API server listens on 6443 behind the kubernetes Service's 443,
+# and kindnet, like most policy engines, judges a connection after the
+# Service's DNAT, so it drops every new connection the autoscaler opens to the
+# API. (Before this policy the e2e passed only when the autoscaler's first
+# connection beat kindnet's policy engine starting up, and then kept that
+# connection open.) Allow exactly that endpoint.
+read -r api_ip api_port < <(kubectl get endpointslice -n default -l kubernetes.io/service-name=kubernetes \
+  -o jsonpath='{.items[0].endpoints[0].addresses[0]} {.items[0].ports[0].port}')
+kubectl apply -f - <<YAML
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gitlab-e2e-kind-apiserver
+  namespace: gitlab-runner-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: warmpool-autoscaler
+  policyTypes: ["Egress"]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: ${api_ip}/32
+      ports:
+        - port: ${api_port}
+          protocol: TCP
+YAML
 kubectl -n gitlab-runner-system create secret generic warmpool-gitlab-token --from-literal=token="${READ_TOKEN}"
 kubectl -n gitlab-runner-system create configmap gitlab-e2e-ca --from-file=ca.crt="${WORK}/ca.crt"
 kubectl -n gitlab-runner-system patch configmap warmpool-autoscaler --type merge \
@@ -220,7 +247,6 @@ kubectl -n gitlab-runner-system rollout status deploy/warmpool-autoscaler --time
 # may pick the replaced pod, which is still terminating, and a forward whose pod
 # goes away exits for good. forwarding() starts a new one when it has, so each
 # wait_for condition calls it in this shell, never inside $(...).
-scale_probe || true
 AS_POD=
 forwarding() {
   [ -n "${PF_PID}" ] && kill -0 "${PF_PID}" 2>/dev/null && return
@@ -297,4 +323,11 @@ done
 drained() { forwarding; [ "$(metric warmpool_pending_jobs)" = 0 ]; }
 wait_for 120 "the autoscaler to see the queue drain" drained
 echo "autoscaler: pending 0 once the jobs ran"
+test "$(metric 'warmpool_errors_total{stage="scale_get"}')" = 0 || { echo "warm pool scale reads failed"; exit 1; }
+test "$(metric 'warmpool_errors_total{stage="scale_set"}')" = 0 || { echo "warm pool resizes failed"; exit 1; }
+# By now kindnet enforces the autoscaler's policies, so a new connection shows
+# what a restarted autoscaler would get.
+netns_probe | tee "${WORK}/netns.txt"
+grep -q '/version: HTTP 200' "${WORK}/netns.txt" || { echo "the autoscaler pod cannot open a new connection to the Kubernetes API"; exit 1; }
+grep -q "${GITLAB_HOST}/: HTTP 302" "${WORK}/netns.txt" || { echo "the autoscaler pod cannot open a new connection to GitLab"; exit 1; }
 log "passed"
