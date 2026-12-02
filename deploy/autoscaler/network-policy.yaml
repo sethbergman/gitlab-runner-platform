@@ -35,6 +35,11 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
+    # 443 also covers the Kubernetes API where its endpoints listen on 443, as
+    # EKS's do. Policy engines generally judge a connection after the
+    # kubernetes Service's DNAT, so where the API server listens elsewhere
+    # (6443 on kind and kubeadm), also allow that endpoint, as the GitLab e2e
+    # does on kind.
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
