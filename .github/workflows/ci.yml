@@ -164,6 +164,10 @@ jobs:
             "prom/prometheus:$(cat .github/versions/prometheus)" test rules /rules/prometheus-rules.test.yaml
       - name: dashboard is valid JSON
         run: jq empty observability/grafana/runner-platform.json
+      - name: the GitOps e2e's oldest-minor leg pins the node image its kind publishes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/kind-node-floor.sh
 
   gitops-e2e:
     # The first leg runs kind's default node image, the newest Kubernetes. The
@@ -171,7 +175,9 @@ jobs:
     # clusters this platform runs on may well be on: 1.35 until 2027-03-27,
     # when it moves to 1.36. See
     # https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html
-    # and kind's release notes for the matching node image.
+    # and kind's release notes for the matching node image, which
+    # .github/scripts/kind-node-floor.sh checks against the kind that
+    # kind-action installs; it also warns as standard_support_ends nears.
     # The ruleset requires both legs by job name. Renaming a leg, or moving the
     # second to a new minor, needs the ruleset's required check renamed when
     # that change merges, or every pull request waits on a check that never
@@ -187,6 +193,7 @@ jobs:
             node_image: ""
           - kubernetes: "1.35"
             node_image: kindest/node:v1.35.8@sha256:07b2536e30b803ed61d1677a79df6115f798ce64c80f9e22f6ed45afd09323c0
+            standard_support_ends: "2027-03-27"
     env:
       # Point Argo CD at the commit under test, in whichever repo it lives.
       REPO_URL: ${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}

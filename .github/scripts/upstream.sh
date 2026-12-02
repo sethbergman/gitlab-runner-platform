@@ -15,6 +15,9 @@
 #   - the autoscaler image deploy/autoscaler pins, this repository's own
 #     release, by tag and digest.
 #
+# Last, it fails once the GitOps e2e's oldest-minor leg is past the end of EKS
+# standard support for its minor (.github/scripts/kind-node-floor.sh).
+#
 # Run from the repository root on a clean checkout of main, with GH_TOKEN set.
 # CI runs on each pull request through its pull_request triggers (gitlab-e2e
 # through its paths filter). When the token is the workflow's own, as in
@@ -174,3 +177,9 @@ if newer "${current}" "${latest}"; then
 
 Pinned to ${digest}, the digest its Release notes publish and its tag resolves to on GHCR. Before this pull request can merge, CI verifies that digest's signed build attestation against this repository's ci.yml, the GitOps e2e runs the image, and the GitLab e2e has it size the warm pool for real GitLab jobs." deploy/autoscaler/deployment.yaml
 fi
+
+# The GitOps e2e's oldest-minor leg: checked last, so the proposals above are
+# made either way. Once EKS standard support for its minor has ended this run
+# fails, which a workflow token cannot fix: the leg's job name, and so the
+# required check in the main ruleset, changes with the minor.
+FAIL_WHEN_DUE=1 .github/scripts/kind-node-floor.sh
