@@ -3,6 +3,11 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
+    groups:
+      # codeql-action's init, analyze and upload-sarif must run at the same
+      # version: bumped one at a time, every CodeQL job fails.
+      codeql-action:
+        patterns: ["github/codeql-action*"]
   - package-ecosystem: gomod
     directories: ["/autoscaler", "/.github/tools"]
     schedule: { interval: weekly }
@@ -14,3 +19,11 @@ updates:
   - package-ecosystem: terraform
     directories: ["/terraform/modules/runner-fleet", "/terraform/examples/eks", "/terraform/e2e/kind"]
     schedule: { interval: weekly }
+    groups:
+      # Both roots call the module, and all three pin each provider to the
+      # same range. Bumped one directory at a time, that directory's lock
+      # moves to a version the module's range still excludes and
+      # `terraform init` fails, so each provider moves in all three at once.
+      providers:
+        patterns: ["*"]
+        group-by: dependency-name
