@@ -20,7 +20,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = ">= 6.0, < 6.75"
+      version = ">= 6.0, < 6.76"
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"
