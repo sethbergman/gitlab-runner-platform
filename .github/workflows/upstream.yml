@@ -4,6 +4,8 @@ name: upstream
 # under .github/versions/) or the gitlab-runner chart the tenants pin. Once a
 # week this compares each with its latest release and opens, or refreshes, one
 # pull request per pin that is behind. See .github/scripts/upstream.sh.
+# It also runs govulncheck on main, which fails the run when a new advisory
+# reaches the autoscaler or its Go toolchain.
 #
 # Those pull requests come from github-actions[bot], and GitHub holds every
 # workflow run on them until a maintainer approves it ("Approve workflows to
@@ -34,3 +36,19 @@ jobs:
       - run: .github/scripts/upstream.sh
         env:
           GH_TOKEN: ${{ github.token }}
+
+  # ci.yml runs govulncheck only on pushes and pull requests, so an advisory
+  # published against code that has not changed went unseen until an
+  # unrelated pull request failed on it. This checks main every week.
+  govulncheck:
+    name: Go (govulncheck) on main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: autoscaler/go.mod
+          cache: false
+      - run: go -C .github/tools tool govulncheck -C ../../autoscaler ./...

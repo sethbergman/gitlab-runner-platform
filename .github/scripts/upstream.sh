@@ -14,6 +14,10 @@
 #     every 3.x tag for a pre-release;
 #   - the autoscaler image deploy/autoscaler pins, this repository's own
 #     release, by tag and digest.
+#   - the Go toolchain autoscaler/go.mod pins, which Dependabot leaves alone:
+#     the newest patch release of the pinned minor, which is where Go ships
+#     its security fixes. A newer minor is only reported, since moving to it
+#     also means a new golang builder tag in autoscaler/Dockerfile.
 #
 # Last, it fails once the GitOps e2e's oldest-minor leg is past the end of EKS
 # standard support for its minor (.github/scripts/kind-node-floor.sh).
@@ -90,6 +94,25 @@ do
 
 Nothing deployed changes: this only moves the version CI installs. A green run here is the evidence that the checks still pass on it." ".github/versions/${name}"
 done
+
+# Go toolchain for the autoscaler: CI builds, tests and runs govulncheck with
+# the toolchain line in go.mod, so a standard-library fix reaches CI and the
+# image only once that line moves.
+current=$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2 }' autoscaler/go.mod)
+[[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "no toolchain goX.Y.Z line in autoscaler/go.mod: '${current}'"; exit 1; }
+minor=${current%.*}
+releases=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all' | jq -r '.[] | select(.stable) | .version | ltrimstr("go")')
+latest=$(grep -E "^${minor//./\\.}\.[0-9]+$" <<<"${releases}" | sort -V | tail -1) || true
+newest=$(grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"${releases}" | sort -V | tail -1)
+echo "go toolchain: pinned ${current}, latest ${minor} patch ${latest:-none}, newest release ${newest}"
+[ "${newest%.*}" = "${minor}" ] || echo "go ${newest%.*} is out; moving to it is a manual change to autoscaler/go.mod and the Dockerfile's golang tag"
+if [ -n "${latest}" ] && newer "${current}" "${latest}"; then
+  sed -i "s/^toolchain go${current//./\\.}$/toolchain go${latest}/" autoscaler/go.mod
+  propose deps/go "Bump the autoscaler's Go toolchain to ${latest}" \
+    "autoscaler/go.mod pinned toolchain go${current}; go${latest} is the newest ${minor} release. Go's patch releases carry its security fixes, which govulncheck reports against the standard library: https://go.dev/doc/devel/release#go${minor}.minor
+
+CI builds, tests and runs govulncheck with this toolchain. The image builds on autoscaler/Dockerfile's golang:${minor}-alpine, whose digest Dependabot keeps current; cut a release once both have moved for the fix to reach a deployed image." autoscaler/go.mod
+fi
 
 # gitlab-runner chart, as pinned by every tenant and the Terraform example.
 current=$(jq -r .chartVersion gitops/tenants/*/config.json | sort -u)
