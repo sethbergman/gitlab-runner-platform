@@ -5,7 +5,7 @@
 # the target, so an amd64 runner produces the arm64 image without emulation;
 # the final stage only copies the binary, so it needs none either. Both base
 # images are pinned by digest; Dependabot moves the digest along with the tag.
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS build
+FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:5f45016684b61f62471a0fb44e9f5db16a4583df2cd2897c8e601123415c124d AS build
 WORKDIR /src
 COPY go.mod ./
 COPY . .
