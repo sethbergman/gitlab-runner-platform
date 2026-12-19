@@ -1,29 +1,69 @@
 version: 2
+
+# Version updates run monthly and arrive grouped, with at most two open per
+# ecosystem, to keep the queue short. None of this slows security fixes:
+# Dependabot security updates ignore the schedule and the
+# open-pull-requests-limit, and every group below applies to version updates
+# only, so an advisory still gets its own pull request as soon as it is
+# published. The Go toolchain, CI tools, the GitLab CE image, the pause image
+# and the runner chart are checked weekly by upstream.yml, which also runs
+# govulncheck on main.
+#
+# Majors stay out of the catch-all groups, so a breaking release arrives on
+# its own and can't hold back the routine bumps. The exceptions are
+# codeql-action and the Terraform providers, which must move together at
+# every version (see their comments).
+
 updates:
   - package-ecosystem: github-actions
     directory: /
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     groups:
       # codeql-action's init, analyze and upload-sarif must run at the same
-      # version: bumped one at a time, every CodeQL job fails.
+      # version: bumped one at a time, every CodeQL job fails. Listed first,
+      # so they never fall into the catch-all group below, majors included.
       codeql-action:
+        applies-to: version-updates
         patterns: ["github/codeql-action*"]
+      actions:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: gomod
     directories: ["/autoscaler", "/.github/tools"]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      go-modules:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: docker
     # The Dockerfile's base images. The warm pool's pause image is bumped by
     # upstream.yml, since Dependabot takes its tags for pre-releases.
     directory: /autoscaler
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      base-images:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
   - package-ecosystem: terraform
     directories: ["/terraform/modules/runner-fleet", "/terraform/examples/eks", "/terraform/e2e/kind"]
-    schedule: { interval: weekly }
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
     groups:
       # Both roots call the module, and all three pin each provider to the
       # same range. Bumped one directory at a time, that directory's lock
       # moves to a version the module's range still excludes and
-      # `terraform init` fails, so each provider moves in all three at once.
+      # `terraform init` fails, so each provider moves in all three at once,
+      # majors included.
       providers:
+        applies-to: version-updates
         patterns: ["*"]
         group-by: dependency-name
