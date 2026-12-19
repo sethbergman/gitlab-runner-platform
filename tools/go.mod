@@ -1,6 +1,6 @@
 // CI's Go tools, pinned here (with their dependencies by hash in go.sum)
 // so that Dependabot keeps them current. Run one with
-// `go -C .github/tools tool <name>`.
+// `go -C tools tool <name>`.
 module ci-tools
 
 go 1.26.0
