@@ -24,7 +24,7 @@ Accept these three as below 10 while the repository has one maintainer, and rely
 
 This record covers only the findings above. It does not accept:
 
-- **CII-Best-Practices (0):** this clears once the project holds an OpenSSF Best Practices badge, which is self-certified and can be started at any time.
+- **CII-Best-Practices (0):** this clears once the project holds an OpenSSF Best Practices badge, which is self-certified. The entry is [project 18377](https://www.bestpractices.dev/projects/18377), opened 2026-12-19, and the README shows its current level.
 
 ## Branch-Protection's up-to-date rule
 
