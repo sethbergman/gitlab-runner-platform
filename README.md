@@ -1,6 +1,6 @@
 # gitlab-runner-platform
 
-A production-style, multi-tenant GitLab Runner platform on Amazon EKS: Terraform for the fleet, a hardened Helm configuration per tenant, and a small Go service that keeps CI nodes warm based on the live job queue, so jobs start in seconds instead of waiting minutes for a node to boot.
+A production-style multi-tenant GitLab Runner platform on Amazon EKS: Terraform for the fleet, a hardened Helm configuration per tenant, and a small Go service that keeps CI nodes warm based on the live job queue, so jobs start in seconds instead of waiting minutes for a node to boot.
 
 [![ci](https://github.com/sethbergman/gitlab-runner-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/sethbergman/gitlab-runner-platform/actions/workflows/ci.yml)
 
