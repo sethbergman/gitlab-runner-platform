@@ -48,7 +48,7 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
-      # Only the autoscaler is analysed; the module under .github/tools holds
+      # Only the autoscaler is analysed; the module under tools/ holds
       # CI's pinned Go tools and no code of its own. CodeQL traces a command
       # that starts with `go build`, so this one runs from the module's
       # directory rather than through `go -C`.

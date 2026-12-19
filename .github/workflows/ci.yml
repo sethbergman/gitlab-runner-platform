@@ -73,8 +73,8 @@ jobs:
           go-version-file: autoscaler/go.mod
           cache: false
       # govulncheck is pinned, with its dependencies by hash, in the tools
-      # module .github/tools, which Dependabot keeps current.
-      - run: go -C .github/tools tool govulncheck -C ../../autoscaler ./...
+      # module tools/, which Dependabot keeps current.
+      - run: go -C tools tool govulncheck -C ../autoscaler ./...
 
   terraform:
     name: Terraform (fmt, validate)
