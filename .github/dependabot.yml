@@ -31,12 +31,29 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
+  # One entry per Go module. With both directories in one grouped entry,
+  # Dependabot built the group's pull request (a golang.org/x/vuln bump in
+  # /.github/tools) and GitHub refused to open it ("invalid or unauthorized
+  # changes"). The autoscaler module has no dependencies of its own, so a
+  # group per module loses nothing.
   - package-ecosystem: gomod
-    directories: ["/autoscaler", "/.github/tools"]
+    directory: /autoscaler
     schedule: { interval: monthly }
     open-pull-requests-limit: 2
     groups:
       go-modules:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  # The CI tools' module (govulncheck), kept apart from the
+  # autoscaler's so a tool bump never rides along with a runtime one.
+  - package-ecosystem: gomod
+    directory: /.github/tools
+    schedule: { interval: monthly }
+    open-pull-requests-limit: 2
+    groups:
+      ci-tools:
         applies-to: version-updates
         patterns: ["*"]
         update-types: ["minor", "patch"]
