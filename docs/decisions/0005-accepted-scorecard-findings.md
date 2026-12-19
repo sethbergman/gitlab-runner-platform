@@ -25,7 +25,18 @@ Accept these three as below 10 while the repository has one maintainer, and rely
 This record covers only the findings above. It does not accept:
 
 - **CII-Best-Practices (0):** this clears once the project holds an OpenSSF Best Practices badge, which is self-certified and can be started at any time.
-- **Branch-Protection's up-to-date rule:** requiring branches to be current with `main` before merging works with one maintainer. Whether to turn it on is a separate choice, since it makes each queued pull request rebuild after every merge.
+
+## Branch-Protection's up-to-date rule
+
+Decided 2026-12-19: `main` does not require a branch to be up to date before it merges.
+
+Unlike the approval rules, this one works with one maintainer, so it was weighed on its merits:
+
+- **What it would buy.** Every merge would have been tested against the exact `main` it lands on, which catches two pull requests that pass alone but break together. Scorecard would gain about one point at most: Branch-Protection scores in tiers, and without required reviews it stays capped near 3/10.
+- **What it would cost.** Updates arrive in batches: `upstream.yml` opens several pull requests at once each week and Dependabot opens its grouped ones monthly. With the rule on, each merge sends every other open pull request back through all nine CI jobs (6 to 12 minutes each), so a batch of eight merges one CI run at a time. GitHub's merge queue, which removes that cost, is not offered for repositories owned by a user account.
+- **What covers the gap.** CI runs every job again on each push to `main`, so a bad combination is caught on the commit that introduced it and fixed forward.
+
+Revisit this if `main` goes red from a combination of pull requests that each passed alone, or if the repository moves to an organization where a merge queue is available.
 
 ## Consequences
 

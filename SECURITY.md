@@ -4,7 +4,7 @@
 
 Use GitHub's private vulnerability reporting: [report a vulnerability](https://github.com/sethbergman/gitlab-runner-platform/security/advisories/new), or **Security → Report a vulnerability** on this repository. It opens a private advisory that only the maintainer can see. Please do not open a public issue for anything exploitable.
 
-Expect an acknowledgement within a week. Fixes ship as a new `v*` tag of the autoscaler image or a change to the Terraform module and manifests, and the advisory is published once a fix is available.
+Expect an acknowledgement within a week. Fixes ship as a new `v*` tag of the autoscaler image or a change to the Terraform module and manifests, and the advisory is published once a fix is available. The release that fixes a publicly known vulnerability names its advisory (CVE or GO-ID) in its release notes, under **Security fixes**.
 
 ## Supported versions
 

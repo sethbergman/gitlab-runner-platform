@@ -102,6 +102,10 @@ make validate   # actionlint, terraform fmt/validate and test, kubeconform, prom
 - **Not covered by automated tests:** real AWS. The Terraform e2e applies the module against moto, which does not enforce IAM and ignores bucket policy conditions, and kind has no OIDC issuer AWS could trust, so IRSA and jobs reading and writing the S3 cache are unproven (the GitLab e2e's jobs use neither). Treat the first apply in your account as that integration test.
 - **Docker-in-Docker is intentionally not supported**, because it requires privileged pods. Build images with BuildKit rootless or Kaniko instead.
 
+## Contributing
+
+Bug reports, feature requests and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems privately through [SECURITY.md](SECURITY.md).
+
 ## License
 
 MIT
